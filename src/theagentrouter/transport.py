@@ -400,7 +400,8 @@ def _shape_stream(target, body, headers, params, model):
         for choice in chunk.choices:
             finishes[choice.index] = choice.finish_reason or finishes.get(choice.index)
         yield from shaper.feed(chunk)
-    if any(reason is None for reason in finishes.values()):
+    if shaper.last is not None and (not finishes or None in finishes.values()):
+        yield from shaper.held
         raise exceptions.APIConnectionError(
             "Stream ended before a finish_reason was received", model=model, llm_provider=target.provider
         )
@@ -523,7 +524,9 @@ async def _ashape_stream(target, body, headers, params, model):
             finishes[choice.index] = choice.finish_reason or finishes.get(choice.index)
         for out in shaper.feed(chunk):
             yield out
-    if any(reason is None for reason in finishes.values()):
+    if shaper.last is not None and (not finishes or None in finishes.values()):
+        for out in shaper.held:
+            yield out
         raise exceptions.APIConnectionError(
             "Stream ended before a finish_reason was received", model=model, llm_provider=target.provider
         )

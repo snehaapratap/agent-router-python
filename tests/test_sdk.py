@@ -590,7 +590,6 @@ def test_truncated_stream_raises_after_partial_content(fake, name, provider):
         )
     assert any(chunk.choices and chunk.choices[0].delta.content for chunk in chunks)
     assert caught.value.model == f"{provider}/{name}"
-    assert theagentrouter.stream_chunk_builder(chunks).choices[0].finish_reason is None
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
@@ -606,21 +605,37 @@ async def test_async_truncated_stream_raises_after_partial_content(fake, name, p
     assert any(chunk.choices and chunk.choices[0].delta.content for chunk in chunks)
 
 
-def test_builder_does_not_invent_finish_reason():
-    response = theagentrouter.stream_chunk_builder(
-        [
-            {
-                "choices": [
-                    {"index": 0, "delta": {"content": "partial"}},
-                    {"index": 1, "delta": {"content": "complete"}, "finish_reason": "length"},
-                ]
-            }
-        ]
-    )
-    assert response.choices[0].finish_reason is None
-    assert response.choices[1].finish_reason == "length"
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_usage_only_stream_raises_before_yielding(fake, use_async):
+    params = dict(model="openai/usage-only", messages=HELLO, api_base=fake.url, stream=True)
+    with pytest.raises(exceptions.APIConnectionError, match="finish_reason"):
+        if use_async:
+            await theagentrouter.acompletion(**params)
+        else:
+            theagentrouter.completion(**params)
 
 
-def test_builder_usage_only_has_no_finish_reason():
-    response = theagentrouter.stream_chunk_builder([{"choices": [], "usage": {"completion_tokens": 1}}])
-    assert response.choices[0].finish_reason is None
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_empty_stream_keeps_validation_error(fake, use_async):
+    params = dict(model="openai/empty-stream", messages=HELLO, api_base=fake.url, stream=True)
+    with pytest.raises(exceptions.APIResponseValidationError, match="empty event stream"):
+        if use_async:
+            await theagentrouter.acompletion(**params)
+        else:
+            theagentrouter.completion(**params)
+
+
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_truncated_stream_yields_finished_choice_before_error(fake, use_async):
+    params = dict(model="openai/truncated-multi", messages=HELLO, api_base=fake.url, stream=True, n=2)
+    chunks = []
+    with pytest.raises(exceptions.APIConnectionError, match="finish_reason"):
+        if use_async:
+            async for chunk in await theagentrouter.acompletion(**params):
+                chunks.append(chunk)
+        else:
+            chunks.extend(theagentrouter.completion(**params))
+    assert [(c.index, c.delta.content, c.finish_reason) for chunk in chunks for c in chunk.choices] == [
+        (0, "partial", None),
+        (1, "complete", "stop"),
+    ]

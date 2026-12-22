@@ -243,7 +243,7 @@ except exceptions.RateLimitError:
 | `RateLimitError` | Too many requests |
 | `BudgetExceededError` | A gateway's budget is used up. It is a kind of `RateLimitError` |
 | `Timeout` | No answer within `timeout` |
-| `APIConnectionError` | The provider or gateway could not be reached, or the local gateway could not start (the message says why) |
+| `APIConnectionError` | The provider or gateway could not be reached, the local gateway could not start, or a stream was cut off before a finish reason arrived for every choice (the message says why) |
 | `InternalServerError`, `BadGatewayError`, `ServiceUnavailableError` | The provider or gateway failed |
 
 ## Cost and model details
