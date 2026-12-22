@@ -94,7 +94,7 @@ class Delta(_DictAccess):
 @dataclass
 class Choices(_DictAccess):
     message: Message
-    finish_reason: str = "stop"
+    finish_reason: str | None = "stop"
     index: int = 0
     logprobs: Any = None
 
@@ -252,9 +252,7 @@ def stream_chunk_builder(chunks: list[Any], messages: list[Any] | None = None) -
         usage = _field(chunk, "usage") or usage
         for choice in _field(chunk, "choices") or []:
             index = _field(choice, "index") or 0
-            one = built.setdefault(
-                index, {"content": [], "reasoning": [], "thinking": [], "calls": {}, "finish": "stop"}
-            )
+            one = built.setdefault(index, {"content": [], "reasoning": [], "thinking": [], "calls": {}, "finish": None})
             one["finish"] = _field(choice, "finish_reason") or one["finish"]
             delta = _field(choice, "delta")
             if delta is None:
@@ -293,7 +291,7 @@ def stream_chunk_builder(chunks: list[Any], messages: list[Any] | None = None) -
     return ModelResponse(
         id=_field(first, "id") or "",
         model=_field(first, "model") or "",
-        choices=choices or [Choices(message=Message())],
+        choices=choices or [Choices(message=Message(), finish_reason=None)],
         usage=usage or Usage(),
         created=_field(first, "created") or int(time.time()),
     )

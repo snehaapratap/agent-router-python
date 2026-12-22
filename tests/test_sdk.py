@@ -578,3 +578,49 @@ def test_a_deprecated_model_warns_once_and_has_litellms_deprecation_date(monkeyp
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         models.warn_if_deprecated("anthropic/claude-sonnet-4-5")  # once per program
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("name", ["truncated-stream", "truncated-done", "truncated-usage"])
+def test_truncated_stream_raises_after_partial_content(fake, name, provider):
+    chunks = []
+    with pytest.raises(exceptions.APIConnectionError, match="finish_reason") as caught:
+        chunks.extend(
+            theagentrouter.completion(model=f"{provider}/{name}", messages=HELLO, api_base=fake.url, stream=True)
+        )
+    assert any(chunk.choices and chunk.choices[0].delta.content for chunk in chunks)
+    assert caught.value.model == f"{provider}/{name}"
+    assert theagentrouter.stream_chunk_builder(chunks).choices[0].finish_reason is None
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("name", ["truncated-stream", "truncated-done", "truncated-usage"])
+async def test_async_truncated_stream_raises_after_partial_content(fake, name, provider):
+    chunks = []
+    with pytest.raises(exceptions.APIConnectionError, match="finish_reason"):
+        stream = await theagentrouter.acompletion(
+            model=f"{provider}/{name}", messages=HELLO, api_base=fake.url, stream=True
+        )
+        async for chunk in stream:
+            chunks.append(chunk)
+    assert any(chunk.choices and chunk.choices[0].delta.content for chunk in chunks)
+
+
+def test_builder_does_not_invent_finish_reason():
+    response = theagentrouter.stream_chunk_builder(
+        [
+            {
+                "choices": [
+                    {"index": 0, "delta": {"content": "partial"}},
+                    {"index": 1, "delta": {"content": "complete"}, "finish_reason": "length"},
+                ]
+            }
+        ]
+    )
+    assert response.choices[0].finish_reason is None
+    assert response.choices[1].finish_reason == "length"
+
+
+def test_builder_usage_only_has_no_finish_reason():
+    response = theagentrouter.stream_chunk_builder([{"choices": [], "usage": {"completion_tokens": 1}}])
+    assert response.choices[0].finish_reason is None

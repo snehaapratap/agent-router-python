@@ -395,8 +395,15 @@ def _prepend(first, chunks):
 
 def _shape_stream(target, body, headers, params, model):
     shaper = StreamShaper(wants_usage(params))
+    finishes = {}
     for chunk in _stream_one(target, body, headers, params, model):
+        for choice in chunk.choices:
+            finishes[choice.index] = choice.finish_reason or finishes.get(choice.index)
         yield from shaper.feed(chunk)
+    if any(reason is None for reason in finishes.values()):
+        raise exceptions.APIConnectionError(
+            "Stream ended before a finish_reason was received", model=model, llm_provider=target.provider
+        )
     yield from shaper.end()
 
 
@@ -510,9 +517,16 @@ async def _aprepend(first, chunks):
 
 async def _ashape_stream(target, body, headers, params, model):
     shaper = StreamShaper(wants_usage(params))
+    finishes = {}
     async for chunk in _astream_one(target, body, headers, params, model):
+        for choice in chunk.choices:
+            finishes[choice.index] = choice.finish_reason or finishes.get(choice.index)
         for out in shaper.feed(chunk):
             yield out
+    if any(reason is None for reason in finishes.values()):
+        raise exceptions.APIConnectionError(
+            "Stream ended before a finish_reason was received", model=model, llm_provider=target.provider
+        )
     for out in shaper.end():
         yield out
 
